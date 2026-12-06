@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { CompanionSettings, CompanionSettingsUpdate, PostureTimer, PresenceStatus } from '../shared/types';
+import type { CompanionSettings, CompanionSettingsUpdate, DesktopStage, PostureTimer, PresenceStatus, StageMember } from '../shared/types';
 
 contextBridge.exposeInMainWorld('desktopFriends', {
   platform: process.platform,
@@ -44,6 +44,19 @@ contextBridge.exposeInMainWorld('desktopFriends', {
       return () => ipcRenderer.removeListener('presence:quitting', handler);
     },
     quitReady: (): void => ipcRenderer.send('presence:quit-ready'),
+  },
+  /** Main window: who stands next to your friend on the desktop (the desktop app gives each a window). */
+  stage: {
+    set: (stage: DesktopStage): void => ipcRenderer.send('stage:set', stage),
+  },
+  /** A friend's companion window: whose it is and what it is doing, kept up to date. */
+  guest: {
+    getState: (): Promise<StageMember | null> => ipcRenderer.invoke('guest:get-state'),
+    onState: (listener: (member: StageMember) => void): (() => void) => {
+      const handler = (_event: IpcRendererEvent, member: StageMember) => listener(member);
+      ipcRenderer.on('guest:state', handler);
+      return () => ipcRenderer.removeListener('guest:state', handler);
+    },
   },
   avatar: {
     moveTo: (x: number, y: number): void => ipcRenderer.send('avatar:move', x, y),

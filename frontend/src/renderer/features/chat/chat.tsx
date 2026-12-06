@@ -1,18 +1,29 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  applyCompanionToChat,
+  applyPresenceToChat,
+  isAvatarShowChange,
+  isCompanionChange,
+  type PresenceChange,
+} from '../../../shared/avatarStage';
 import { mergeMessages, sortConversations, TYPING_SIGNAL_INTERVAL_MS, TYPING_VISIBLE_MS } from '../../../shared/chat';
-import type { ChatMessage, ChatUser, Conversation } from '../../../shared/types';
+import { isPresenceStatus } from '../../../shared/social';
+import type { AvatarShow, ChatMessage, ChatUser, Conversation } from '../../../shared/types';
 import {
   addReaction,
   deleteMessage,
   editMessage,
   fetchConversations,
   fetchMessages,
+  joinAvatarShow,
+  leaveAvatarShow,
   markConversationRead,
   openDirectConversation,
   removeReaction,
   sendMessage,
   sendTyping,
   setConversationMuted,
+  startAvatarShow,
 } from '../../services/chat';
 import { subscribeToLiveEvents } from '../../services/liveEvents';
 import { useAccount } from '../auth/account';
@@ -54,6 +65,10 @@ interface ChatContextValue {
   setMuted: (conversationId: string, muted: boolean) => Promise<void>;
   /** Tells the others you're typing (throttled). */
   notifyTyping: (conversationId: string) => void;
+  /** Starts the group chat's avatar show (or joins the running one). */
+  startShow: (conversationId: string) => Promise<void>;
+  joinShow: (conversationId: string) => Promise<void>;
+  leaveShow: (conversationId: string) => Promise<void>;
 }
 
 const ChatContext = createContext<ChatContextValue | null>(null);
@@ -72,6 +87,10 @@ const isTypingEvent = (value: unknown): value is { conversationId: string; user:
   typeof value === 'object' && value !== null
   && typeof (value as { conversationId?: unknown }).conversationId === 'string'
   && typeof (value as { user?: { id?: unknown } }).user?.id === 'string';
+
+const isPresenceChange = (value: unknown): value is PresenceChange =>
+  typeof value === 'object' && value !== null
+  && typeof (value as PresenceChange).userId === 'string' && isPresenceStatus((value as PresenceChange).presence);
 
 const emptyThread: ChatThread = { messages: [], hasMore: false, nextCursor: null, status: 'loading', error: null, loadingOlder: false };
 
@@ -191,6 +210,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     if (isNew && isVisible && message.sender?.id !== myId) markRead(conversationId);
   }, [markRead, myId, refreshConversations]);
 
+  /** A group chat's show as it is now (null once it ended). */
+  const applyShow = useCallback((conversationId: string, show: AvatarShow | null) => {
+    setConversations((current) => current.map((item) => (item.id === conversationId ? { ...item, avatarShow: show } : item)));
+  }, []);
+
   const setActiveConversationId = useCallback((conversationId: string | null) => {
     activeRef.current = conversationId;
     setActiveId(conversationId);
@@ -211,6 +235,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           ...current,
           [data.conversationId]: { ...current[data.conversationId], [data.user.id]: { user: data.user, until: Date.now() + TYPING_VISIBLE_MS } },
         }));
+      } else if (name === 'avatar-show' && isAvatarShowChange(data)) {
+        if (!conversationsRef.current.some((item) => item.id === data.conversationId)) void refreshConversations();
+        else applyShow(data.conversationId, data.show);
+      } else if (name === 'companion' && isCompanionChange(data)) {
+        setConversations((current) => current.map((item) => applyCompanionToChat(item, data)));
+      } else if (name === 'presence' && isPresenceChange(data)) {
+        setConversations((current) => current.map((item) => applyPresenceToChat(item, data)));
       } else if (name === 'groups' || name === 'friends') {
         // Joined or left a group, a group was renamed, a friendship changed: titles, members and who can write.
         void refreshConversations();
@@ -227,7 +258,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       clearInterval(poll);
       timers.forEach((timer) => clearTimeout(timer));
     };
-  }, [myId, refreshConversations, applyMessage, loadLatest]);
+  }, [myId, refreshConversations, applyMessage, loadLatest, applyShow]);
 
   // Coming back to the window marks the open chat read.
   useEffect(() => {
@@ -291,15 +322,19 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     void sendTyping(conversationId).catch(() => undefined);
   }, []);
 
+  const startShow = useCallback(async (conversationId: string) => applyShow(conversationId, await startAvatarShow(conversationId)), [applyShow]);
+  const joinShow = useCallback(async (conversationId: string) => applyShow(conversationId, await joinAvatarShow(conversationId)), [applyShow]);
+  const leaveShow = useCallback(async (conversationId: string) => applyShow(conversationId, await leaveAvatarShow(conversationId)), [applyShow]);
+
   const typing = useMemo(() => Object.fromEntries(Object.entries(typingUntil).map(([chatId, people]) => [
     chatId, Object.values(people).map((entry) => entry.user).filter((user) => user.id !== myId),
   ])), [typingUntil, myId]);
 
   const value = useMemo<ChatContextValue>(() => ({
     status, error, conversations, threads, typing, activeConversationId, setActiveConversationId, refreshConversations,
-    loadOlder, send, edit, remove, toggleReaction, openDirect, setMuted, notifyTyping,
+    loadOlder, send, edit, remove, toggleReaction, openDirect, setMuted, notifyTyping, startShow, joinShow, leaveShow,
   }), [status, error, conversations, threads, typing, activeConversationId, setActiveConversationId, refreshConversations,
-    loadOlder, send, edit, remove, toggleReaction, openDirect, setMuted, notifyTyping]);
+    loadOlder, send, edit, remove, toggleReaction, openDirect, setMuted, notifyTyping, startShow, joinShow, leaveShow]);
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }

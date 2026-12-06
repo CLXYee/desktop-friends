@@ -10,7 +10,7 @@ import org.hibernate.annotations.DynamicUpdate;
 
 /**
  * One row per account (public.profiles). Supabase creates it when someone signs up; the backend only
- * changes the online status and the character.
+ * changes the online status, the character and what that character is doing.
  */
 @Entity
 @Table(name = "profiles")
@@ -38,6 +38,14 @@ public class Profile {
     /** The companion character the user picked in the app; their avatar. */
     @Column(name = "character_id", nullable = false)
     private String characterId = "crystal";
+
+    /** What the companion is doing now: waving, studying, sleeping, gaming or away (see CharacterCatalog). */
+    @Column(name = "companion_posture", nullable = false)
+    private String companionPosture = "waving";
+
+    /** True while the companion picks its posture itself (Automatic); false when the user pinned one. */
+    @Column(name = "companion_auto", nullable = false)
+    private boolean companionAuto = true;
 
     protected Profile() {
     }
@@ -70,8 +78,21 @@ public class Profile {
         return characterId;
     }
 
+    public String getCompanionPosture() {
+        return companionPosture;
+    }
+
+    public boolean isCompanionAuto() {
+        return companionAuto;
+    }
+
     public void changeCharacter(String characterId) {
         this.characterId = characterId;
+    }
+
+    public void changeCompanion(String posture, boolean auto) {
+        this.companionPosture = posture;
+        this.companionAuto = auto;
     }
 
     /** Records a status report from the app (also the heartbeat). */

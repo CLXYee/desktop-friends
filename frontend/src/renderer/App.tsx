@@ -13,7 +13,8 @@ import { PostureSettings } from './features/pets/PostureSettings';
 import { CharacterAvatar } from './features/chat/CharacterAvatar';
 import { useChat } from './features/chat/chat';
 import { ChatsPage } from './features/chat/ChatsPage';
-import { updateMyCharacter } from './services/chat';
+import { updateMyCompanion } from './services/chat';
+import { useDesktopStage } from './features/pets/useDesktopStage';
 import { totalUnread } from '../shared/chat';
 import { AddFriend } from './features/social/AddFriend';
 import { FriendPresence } from './features/social/FriendPresence';
@@ -23,8 +24,9 @@ const AUTOMATIC = 'automatic';
 
 type View = { page: 'friends' } | { page: 'chats'; conversationId: string | null };
 
-// The character picked here is also your avatar in chats; changes are sent to the server after a moment.
-const CHARACTER_SYNC_DELAY_MS = 600;
+// The character picked here is also your avatar in chats, and what it does is mirrored on the desktops of
+// friends chatting with you; changes are sent to the server after a moment.
+const COMPANION_SYNC_DELAY_MS = 600;
 
 export function App() {
   const [settings, setSettings] = useState<CompanionSettings>(defaultCompanionSettings);
@@ -60,12 +62,20 @@ export function App() {
     };
   }, [companion]);
 
-  // Your companion is your avatar: keep the server's copy in step with the one picked on this computer.
+  // Your companion is your avatar: keep the server's copy in step with the one on this computer, including what
+  // it is doing and whether that is automatic, so friends' desktops can mirror it.
+  const { autoPosture } = settings;
   useEffect(() => {
     if (!profile?.id || !companion) return;
-    const timer = setTimeout(() => void updateMyCharacter(characterId).catch(() => undefined), CHARACTER_SYNC_DELAY_MS);
+    const timer = setTimeout(
+      () => void updateMyCompanion(characterId, { posture: activity, autoPosture }).catch(() => undefined),
+      COMPANION_SYNC_DELAY_MS,
+    );
     return () => clearTimeout(timer);
-  }, [characterId, profile?.id, companion]);
+  }, [characterId, activity, autoPosture, profile?.id, companion]);
+
+  // Friends you're chatting with (or your group's avatar show) stand next to your friend on the desktop.
+  useDesktopStage(characterId, activity, autoPosture);
 
   const updateCompanion = (patch: CompanionSettingsUpdate) => {
     setSettings((current) => ({ ...current, ...patch }));

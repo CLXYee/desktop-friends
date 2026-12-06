@@ -10,6 +10,15 @@ export type Gesture = 'leave' | 'starJump';
 /** The status a friend shows: reported by their app, or offline once it stops reporting. */
 export type PresenceStatus = 'online' | 'idle' | 'offline';
 
+/**
+ * What someone's companion is doing: its posture, and whether it picks that itself (Automatic) or its owner
+ * pinned it. Mirrored on the desktops of people chatting with them.
+ */
+export interface CompanionState {
+  posture: Posture;
+  autoPosture: boolean;
+}
+
 /** Someone you can see: yourself, a friend, someone with a pending request, or a fellow group member. */
 export interface FriendProfile {
   id: string;
@@ -19,6 +28,8 @@ export interface FriendProfile {
   lastSeenAt: string | null;
   /** The companion character they picked; shown as their avatar. */
   characterId: string;
+  /** What that companion is doing; null when you may not see it (a request you sent, an ex-friend). */
+  companion: CompanionState | null;
 }
 
 /** A friendship from the signed-in user's side: an accepted friend or a request either way. */
@@ -84,6 +95,29 @@ export interface ChatMessage {
   reactions: { emoji: string; userIds: string[] }[];
 }
 
+/** Someone in a group's avatar show. */
+export interface AvatarShowMember {
+  id: string;
+  username: string;
+  displayName: string;
+  characterId: string;
+  presence: PresenceStatus;
+  companion: CompanionState;
+  joinedAt: string;
+}
+
+/**
+ * A group chat's running avatar show: its members' companions line up on each other's desktops. members are in
+ * the order they joined: the first (who started it) stands on the right, each newcomer on the left.
+ */
+export interface AvatarShow {
+  id: string;
+  conversationId: string;
+  startedBy: ChatUser | null;
+  startedAt: string;
+  members: AvatarShowMember[];
+}
+
 /** A chat in the user's list: a group's chat or a direct chat with a friend. */
 export interface Conversation {
   id: string;
@@ -100,6 +134,8 @@ export interface Conversation {
   unreadCount: number;
   muted: boolean;
   createdAt: string;
+  /** The group chat's running avatar show (null when none, and always in direct chats). */
+  avatarShow: AvatarShow | null;
 }
 
 /** Up to 50 messages, oldest first; nextCursor fetches the page before them. */
@@ -143,4 +179,27 @@ export type CompanionSettingsUpdate = Partial<Pick<
 export interface PostureTimer {
   posture: Posture;
   endsAt: number | null;
+}
+
+/** A companion standing on the desktop next to yours: yours, a friend you're chatting with, or a show member. */
+export interface StageMember {
+  userId: string;
+  displayName: string;
+  characterId: string;
+  /** What it shows: its owner's posture as they see it (sleeping while they're offline). */
+  posture: Posture;
+  autoPosture: boolean;
+  presence: PresenceStatus;
+  isMe: boolean;
+}
+
+/**
+ * Who stands on your desktop. 'direct': the friend in the open direct chat, beside you. 'group': the avatar show
+ * you're in. members run from right to left: members[0] stands furthest right.
+ */
+export interface DesktopStage {
+  kind: 'none' | 'direct' | 'group';
+  conversationId: string | null;
+  title: string;
+  members: StageMember[];
 }

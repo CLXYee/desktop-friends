@@ -56,7 +56,7 @@ The app holds no database or Supabase keys; only the backend does (in `backend/.
 Checks:
 
 ```sh
-cd backend  && ./mvnw test          # 70 tests: the whole API against a real Postgres with the Supabase schema
+cd backend  && ./mvnw test          # 82 tests: the whole API against a real Postgres with the Supabase schema
 cd frontend && npm run typecheck && npm test
 cd frontend && npm run users:test && npm run test:e2e   # against the running backend (see below)
 ```
@@ -123,6 +123,15 @@ companion they picked), name and time, with the date above the first message of 
 reactions and "is typing" update live. Details: [docs/chat.md](docs/chat.md) and
 [docs/chats-page.md](docs/chats-page.md). To test with two users on one computer, run `npm run start:second`
 next to `npm run start` (see the latter doc).
+
+## Avatars together
+
+While you chat with a friend, their companion stands next to yours on the desktop and does what theirs is doing
+on their computer: following their **Automatic** posture as it changes, or the one they **pinned** (its
+nameplate says which). In a group chat, **🎭 Show avatars together** starts an **avatar show**: the others see a
+banner with **Join**, and everyone who joins gets all the show's companions lined up on their desktop. Whoever
+started it stands furthest right, newcomers join on the left. Leaving, logging out or leaving the group takes
+you out; the show ends with its last member. Details and test cases: [docs/avatars-together.md](docs/avatars-together.md).
 
 ## Avatar artwork
 

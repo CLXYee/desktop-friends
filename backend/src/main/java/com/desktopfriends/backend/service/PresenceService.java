@@ -1,10 +1,12 @@
 package com.desktopfriends.backend.service;
 
+import com.desktopfriends.backend.dto.response.CompanionResponse;
 import com.desktopfriends.backend.dto.response.FriendProfileResponse;
 import com.desktopfriends.backend.dto.response.PresenceChangeResponse;
 import com.desktopfriends.backend.entity.PresenceStatus;
 import com.desktopfriends.backend.entity.Profile;
 import com.desktopfriends.backend.event.SocialEvent;
+import com.desktopfriends.backend.event.UserWentOffline;
 import com.desktopfriends.backend.exception.NotFoundException;
 import com.desktopfriends.backend.repository.FriendshipRepository;
 import com.desktopfriends.backend.repository.GroupMemberRepository;
@@ -53,7 +55,12 @@ public class PresenceService {
     /** How someone appears to a person allowed to see them. */
     public FriendProfileResponse toFriendProfile(Profile profile) {
         return new FriendProfileResponse(profile.getId(), profile.getUsername(), profile.getDisplayName(),
-                effectivePresence(profile), profile.getLastSeenAt(), profile.getCharacterId());
+                effectivePresence(profile), profile.getLastSeenAt(), profile.getCharacterId(), toCompanion(profile));
+    }
+
+    /** What the user's companion is doing, as people allowed to see their status see it. */
+    public static CompanionResponse toCompanion(Profile profile) {
+        return new CompanionResponse(profile.getCompanionPosture(), profile.isCompanionAuto());
     }
 
     /**
@@ -67,6 +74,7 @@ public class PresenceService {
         PresenceStatus before = effectivePresence(profile);
         profile.reportStatus(status, clock.instant());
         PresenceStatus after = effectivePresence(profile);
+        if (status == PresenceStatus.OFFLINE) eventPublisher.publishEvent(new UserWentOffline(userId));
         if (before != after) {
             eventPublisher.publishEvent(new SocialEvent(findAudienceIds(userId), SocialEvent.PRESENCE,
                     new PresenceChangeResponse(userId, after, profile.getLastSeenAt())));

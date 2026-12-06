@@ -105,6 +105,11 @@ export function ChatList({ activeConversationId, onOpen }: ChatListProps) {
                     {chat.kind === 'group' && <span className="chat-list-kind">Group · </span>}
                     {previewText(chat.lastMessage, myId, chat.kind === 'group')}
                   </small>
+                  {chat.avatarShow && (
+                    <span className="chat-list-show" title={`Avatar show running · ${chat.avatarShow.members.length} in it`}>
+                      🎭 {chat.avatarShow.members.length}
+                    </span>
+                  )}
                   {chat.muted && <span className="chat-list-muted" title="Muted">🔕</span>}
                   {unread > 0 && (
                     <span className={`nav-badge${chat.muted ? ' nav-badge-muted' : ''}`} aria-label={`${unread} unread`}>

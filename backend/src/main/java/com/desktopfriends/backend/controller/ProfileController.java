@@ -28,9 +28,9 @@ public class ProfileController {
         return profileService.getProfile(userId);
     }
 
-    /** Sets the character shown as your avatar in chats. */
+    /** Sets the character shown as your avatar in chats, and what it is doing now (mirrored to friends' desktops). */
     @PutMapping("/me")
     public ProfileResponse updateMyProfile(@CurrentUserId UUID userId, @Valid @RequestBody UpdateProfileRequest request) {
-        return profileService.changeCharacter(userId, request.characterId());
+        return profileService.updateCompanion(userId, request.characterId(), request.posture(), request.autoPosture());
     }
 }

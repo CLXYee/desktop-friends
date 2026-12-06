@@ -1,10 +1,11 @@
 import { app, BrowserWindow, ipcMain, Menu, powerMonitor, screen, Tray, type MenuItemConstructorOptions } from 'electron';
 import path from 'node:path';
+import { EMPTY_STAGE, isDesktopStage, layoutLineup } from '../shared/avatarStage';
 import { avatarDimensions, avatarSizes, isAvatarSize } from '../shared/avatarSize';
 import { activities, characters, hasGesture, isActivity, isCharacterId } from '../shared/characters';
 import { isDuration, isTimeOfDay, postureTimeline } from '../shared/posture';
 import { PRESENCE_HEARTBEAT_MS, PRESENCE_IDLE_SECONDS } from '../shared/social';
-import type { CompanionSettings, CompanionSettingsUpdate, PostureTimer, PresenceStatus } from '../shared/types';
+import type { CompanionSettings, CompanionSettingsUpdate, DesktopStage, PostureTimer, PresenceStatus, StageMember } from '../shared/types';
 import { canRememberSession, clearRememberedSession, readRememberedSession, writeRememberedSession } from './authStore';
 import { watchFullscreen } from './fullscreenWatcher';
 import { loadSettings, saveSettings } from './settings';
@@ -40,6 +41,11 @@ let postureTimeout: NodeJS.Timeout | null = null;
 // Whether the user has stepped away from the computer (no input for a while, or the screen is locked).
 let isUserIdle = false;
 let hasReportedOfflineForQuit = false;
+// Friends' companions standing next to yours (see "Companions together" below).
+let stage: DesktopStage = EMPTY_STAGE;
+const guestWindows = new Map<string, BrowserWindow>();
+// Where the friend stood before stepping aside to make room for a line-up; it goes back there afterwards.
+let positionBeforeStage: { x: number; y: number } | null = null;
 
 const startHidden = process.argv.includes('--hidden');
 
@@ -71,7 +77,7 @@ const updateSettings = (patch: Partial<CompanionSettings>): void => {
     mainWindow?.setIcon(createWindowIcon(settings.characterId));
   }
   if (settings.alwaysOnTop !== previous.alwaysOnTop) {
-    avatarWindow?.setAlwaysOnTop(settings.alwaysOnTop, AVATAR_ON_TOP_LEVEL);
+    for (const window of [avatarWindow, ...guestWindows.values()]) window?.setAlwaysOnTop(settings.alwaysOnTop, AVATAR_ON_TOP_LEVEL);
   }
   if (settings.avatarVisible !== previous.avatarVisible || settings.hideInFullscreen !== previous.hideInFullscreen) {
     syncAvatarVisibility();
@@ -290,6 +296,7 @@ const fitAvatarToScreen = (): void => {
   avatarSize = size;
   avatarWindow.setBounds(bounds);
   updateSettings({ avatarPosition: { x: bounds.x, y: bounds.y } });
+  layoutStage(true);
 };
 
 const createAvatarWindow = (): BrowserWindow => {
@@ -323,6 +330,8 @@ const createAvatarWindow = (): BrowserWindow => {
   window.on('page-title-updated', (event) => event.preventDefault());
   window.once('ready-to-show', () => {
     if (shouldShowAvatar()) window.showInactive();
+    layoutStage(true);
+    syncGuestVisibility();
   });
   loadRenderer(window, 'avatar');
   return window;
@@ -333,8 +342,10 @@ const createAvatarWindow = (): BrowserWindow => {
 const keepAvatarOnTop = (): void => {
   if (process.platform !== 'win32') return;
   setInterval(() => {
-    if (!settings.alwaysOnTop || !avatarWindow || avatarWindow.isDestroyed() || !avatarWindow.isVisible()) return;
-    avatarWindow.setAlwaysOnTop(true, AVATAR_ON_TOP_LEVEL);
+    if (!settings.alwaysOnTop) return;
+    for (const window of [avatarWindow, ...guestWindows.values()]) {
+      if (window && !window.isDestroyed() && window.isVisible()) window.setAlwaysOnTop(true, AVATAR_ON_TOP_LEVEL);
+    }
   }, AVATAR_ON_TOP_CHECK_MS);
 };
 
@@ -346,22 +357,129 @@ const syncAvatarVisibility = (): void => {
     // Nobody is logged in: no friend on the desktop at all until someone logs in.
     if (avatarWindow && !avatarWindow.isDestroyed()) avatarWindow.destroy();
     avatarWindow = null;
+    setStage(EMPTY_STAGE);
     return;
   }
   if (!avatarWindow || avatarWindow.isDestroyed()) {
     // The window is created even while it should stay hidden: fullscreen detection needs its monitor.
     if (settings.avatarVisible) avatarWindow = createAvatarWindow();
+    syncGuestVisibility();
     return;
   }
   if (shouldShowAvatar()) avatarWindow.showInactive();
   else avatarWindow.hide();
+  syncGuestVisibility();
 };
 
 const resetAvatarPosition = (): void => {
   const bounds = defaultAvatarBounds();
   avatarSize = { width: bounds.width, height: bounds.height };
+  positionBeforeStage = null;
   avatarWindow?.setBounds(bounds);
   updateSettings({ avatarPosition: null, avatarVisible: true });
+  layoutStage(true);
+};
+
+// ---------------------------------------------------------------------------
+// Companions together: friends' companions stand next to yours while you chat (the friend in the open direct
+// chat, or the members of the group avatar show you're in). The main window works out who and in which order
+// (shared/avatarStage) and sends it here; each of them gets a small window of its own, lined up on one row with
+// yours: the first member furthest right, newcomers on the left.
+// ---------------------------------------------------------------------------
+
+const stageGuests = (): StageMember[] => stage.members.filter((member) => !member.isMe);
+
+const guestUserId = (sender: Electron.WebContents): string | null => {
+  for (const [userId, window] of guestWindows) {
+    if (!window.isDestroyed() && window.webContents === sender) return userId;
+  }
+  return null;
+};
+
+const createGuestWindow = (): BrowserWindow => {
+  const window = new BrowserWindow({
+    x: 0,
+    y: 0,
+    // Sized like your friend; it is placed (and sized again) once your friend's window is there.
+    width: avatarSize.width || 180,
+    height: avatarSize.height || 240,
+    title: 'Desktop Friends guest',
+    transparent: true,
+    backgroundColor: '#00000000',
+    frame: false,
+    hasShadow: false,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    // Clicking a friend's companion shouldn't take the focus from what you're doing.
+    focusable: false,
+    show: false,
+    webPreferences,
+  });
+  window.setAlwaysOnTop(settings.alwaysOnTop, AVATAR_ON_TOP_LEVEL);
+  window.on('page-title-updated', (event) => event.preventDefault());
+  window.once('ready-to-show', syncGuestVisibility);
+  loadRenderer(window, 'guest');
+  return window;
+};
+
+/** The guests show while your own friend does. */
+const syncGuestVisibility = (): void => {
+  const isVisible = shouldShowAvatar() && Boolean(avatarWindow && !avatarWindow.isDestroyed());
+  for (const window of guestWindows.values()) {
+    if (window.isDestroyed()) continue;
+    if (isVisible && !window.isVisible()) window.showInactive();
+    else if (!isVisible && window.isVisible()) window.hide();
+  }
+};
+
+/**
+ * Puts every guest in its place next to your friend. With moveOwn, your friend steps aside when the row would run
+ * off the screen (and goes back once the line-up is over); while you drag it, the others follow it instead.
+ */
+const layoutStage = (moveOwn: boolean): void => {
+  if (!avatarWindow || avatarWindow.isDestroyed() || guestWindows.size === 0) return;
+  const mySlot = stage.members.findIndex((member) => member.isMe);
+  if (mySlot < 0) return;
+  const own = avatarWindow.getBounds();
+  const { workArea } = screen.getDisplayMatching(own);
+  const layout = layoutLineup(own, workArea, stage.members.length, mySlot, moveOwn);
+  if (layout.own.x !== own.x || layout.own.y !== own.y) {
+    positionBeforeStage ??= { x: own.x, y: own.y };
+    avatarWindow.setBounds({ ...layout.own, ...avatarSize });
+  }
+  stage.members.forEach((member, slot) => {
+    const window = member.isMe ? null : guestWindows.get(member.userId);
+    if (window && !window.isDestroyed()) window.setBounds({ ...layout.slots[slot], ...avatarSize });
+  });
+};
+
+const restoreOwnPosition = (): void => {
+  const saved = positionBeforeStage;
+  positionBeforeStage = null;
+  if (saved && avatarWindow && !avatarWindow.isDestroyed()) avatarWindow.setBounds({ ...saved, ...avatarSize });
+};
+
+/** Opens a window for each new guest, closes those who left, and tells the rest what they're doing now. */
+const setStage = (next: DesktopStage): void => {
+  stage = next;
+  const guests = stageGuests();
+  const wanted = new Set(guests.map((member) => member.userId));
+  for (const [userId, window] of guestWindows) {
+    if (wanted.has(userId)) continue;
+    guestWindows.delete(userId);
+    if (!window.isDestroyed()) window.destroy();
+  }
+  for (const member of guests) {
+    const window = guestWindows.get(member.userId);
+    if (!window || window.isDestroyed()) guestWindows.set(member.userId, createGuestWindow());
+    else window.webContents.send('guest:state', member);
+  }
+  if (guests.length === 0) restoreOwnPosition();
+  else layoutStage(true);
+  syncGuestVisibility();
 };
 
 const setSignedIn = (signedIn: boolean): void => {
@@ -502,13 +620,17 @@ const registerIpc = (): void => {
     if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) return;
     // setBounds instead of setPosition: on Windows with display scaling, setPosition can slowly grow the window.
     avatarWindow.setBounds({ x: Math.round(x), y: Math.round(y), ...avatarSize });
+    layoutStage(false);
   });
 
   ipcMain.on('avatar:drag-end', (event) => {
     if (!avatarWindow || event.sender !== avatarWindow.webContents) return;
     const [x, y] = avatarWindow.getPosition();
+    // Put down somewhere new: that's where it stays, also after a line-up.
+    positionBeforeStage = null;
     updateSettings({ avatarPosition: { x, y } });
     fitAvatarToScreen();
+    layoutStage(true);
   });
 
   // Touching the friend on the desktop or in the app's preview.
@@ -536,6 +658,14 @@ const registerIpc = (): void => {
     if (fromMainWindow(event) && typeof signedIn === 'boolean') setSignedIn(signedIn);
   });
   ipcMain.handle('presence:get', () => presenceStatus());
+
+  ipcMain.on('stage:set', (event, next: unknown) => {
+    if (fromMainWindow(event) && isDesktopStage(next)) setStage(next);
+  });
+  ipcMain.handle('guest:get-state', (event) => {
+    const userId = guestUserId(event.sender);
+    return stageGuests().find((member) => member.userId === userId) ?? null;
+  });
 };
 
 // ---------------------------------------------------------------------------

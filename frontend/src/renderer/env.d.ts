@@ -31,6 +31,13 @@ interface Window {
       onQuitting: (listener: () => void) => () => void;
       quitReady: () => void;
     };
+    stage: {
+      set: (stage: import('../shared/types').DesktopStage) => void;
+    };
+    guest: {
+      getState: () => Promise<import('../shared/types').StageMember | null>;
+      onState: (listener: (member: import('../shared/types').StageMember) => void) => () => void;
+    };
     avatar: {
       moveTo: (x: number, y: number) => void;
       endDrag: () => void;

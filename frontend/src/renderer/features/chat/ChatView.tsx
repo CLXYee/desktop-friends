@@ -5,6 +5,7 @@ import type { ChatMessage, Conversation } from '../../../shared/types';
 import { useAccount } from '../auth/account';
 import { useSocial } from '../social/social';
 import { characterThemeStyle } from '../pets/characterThemes';
+import { AvatarShowBanner, AvatarShowButton, AvatarShowDialog, useAvatarShowActions, type AvatarShowActions } from './AvatarShow';
 import { CharacterAvatar } from './CharacterAvatar';
 import { useChat } from './chat';
 
@@ -23,10 +24,12 @@ const listNames = (names: string[]): string => {
   return `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
 };
 
-function ChatHeader({ conversation, isGroupInfoOpen, onToggleGroupInfo }: {
+function ChatHeader({ conversation, isGroupInfoOpen, onToggleGroupInfo, showActions, onOpenShow }: {
   conversation: Conversation;
   isGroupInfoOpen: boolean;
   onToggleGroupInfo: () => void;
+  showActions: AvatarShowActions;
+  onOpenShow: () => void;
 }) {
   const { setMuted } = useChat();
   const { groups } = useSocial();
@@ -66,6 +69,7 @@ function ChatHeader({ conversation, isGroupInfoOpen, onToggleGroupInfo }: {
         >
           {conversation.muted ? '🔕 Muted' : '🔔 Mute'}
         </button>
+        {conversation.kind === 'group' && <AvatarShowButton conversation={conversation} actions={showActions} onOpen={onOpenShow} />}
         {conversation.kind === 'group' && (
           <button type="button" className="social-chip" aria-expanded={isGroupInfoOpen} onClick={onToggleGroupInfo}>
             ⓘ Group info
@@ -359,6 +363,8 @@ export function ChatView({ conversationId, isGroupInfoOpen, onToggleGroupInfo }:
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [highlightId, setHighlightId] = useState<number | null>(null);
   const [hasNewBelow, setHasNewBelow] = useState(false);
+  const [isShowOpen, setIsShowOpen] = useState(false);
+  const showActions = useAvatarShowActions(conversationId);
   const listRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const heightBeforeOlder = useRef<number | null>(null);
@@ -371,6 +377,7 @@ export function ChatView({ conversationId, isGroupInfoOpen, onToggleGroupInfo }:
     stickToBottom.current = true;
     setReplyTo(null);
     setHasNewBelow(false);
+    setIsShowOpen(false);
     return () => setActiveConversationId(null);
   }, [conversationId, setActiveConversationId]);
 
@@ -437,7 +444,16 @@ export function ChatView({ conversationId, isGroupInfoOpen, onToggleGroupInfo }:
 
   return (
     <section className="chat-view" style={characterThemeStyle(conversation.characterId ?? 'crystal')} aria-label={`Chat: ${conversation.title}`}>
-      <ChatHeader conversation={conversation} isGroupInfoOpen={isGroupInfoOpen} onToggleGroupInfo={onToggleGroupInfo} />
+      <ChatHeader
+        conversation={conversation}
+        isGroupInfoOpen={isGroupInfoOpen}
+        onToggleGroupInfo={onToggleGroupInfo}
+        showActions={showActions}
+        onOpenShow={() => setIsShowOpen(true)}
+      />
+      {conversation.kind === 'group' && (
+        <AvatarShowBanner conversation={conversation} actions={showActions} onOpen={() => setIsShowOpen(true)} />
+      )}
       <div className="chat-messages" ref={listRef} onScroll={onScroll} aria-live="polite" aria-busy={thread?.status === 'loading'}>
         {thread?.hasMore && (
           <button type="button" className="chat-load-older" disabled={thread.loadingOlder} onClick={() => {
@@ -474,6 +490,9 @@ export function ChatView({ conversationId, isGroupInfoOpen, onToggleGroupInfo }:
       {hasNewBelow && <button type="button" className="chat-new-below" onClick={scrollToBottom}>New messages ↓</button>}
       <div className="chat-typing" aria-live="polite">{typingText}</div>
       <Composer conversation={conversation} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} onSent={scrollToBottom} />
+      {isShowOpen && conversation.kind === 'group' && (
+        <AvatarShowDialog conversation={conversation} actions={showActions} onClose={() => setIsShowOpen(false)} />
+      )}
     </section>
   );
 }

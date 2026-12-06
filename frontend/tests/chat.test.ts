@@ -109,8 +109,8 @@ describe('chat helpers', () => {
   it('lists only chats with history (and the open one), matching the search, newest first', () => {
     const chat = (id: string, title: string, lastMessageAt: string | null, username?: string): Conversation => ({
       id, kind: username ? 'direct' : 'group', title, characterId: null, group: null,
-      partner: username ? { id, username, displayName: title, presence: 'offline', lastSeenAt: null, characterId: 'crystal' } : null,
-      canSend: true, lastMessage: null, lastMessageAt, unreadCount: 0, muted: false, createdAt: at(1, 9),
+      partner: username ? { id, username, displayName: title, presence: 'offline', lastSeenAt: null, characterId: 'crystal', companion: null } : null,
+      canSend: true, lastMessage: null, lastMessageAt, unreadCount: 0, muted: false, createdAt: at(1, 9), avatarShow: null,
     });
     const list = [chat('ben', 'Ben', at(18, 9), 'friend_ben'), chat('quiet', 'Cleo', null, 'friend_cleo'), chat('group', 'Study Buddies', at(19, 9))];
     expect(listedChats(list, null).map((item) => item.id)).toEqual(['group', 'ben']);
@@ -122,7 +122,7 @@ describe('chat helpers', () => {
   it('sorts chats by activity and counts unread outside muted ones', () => {
     const chat = (id: string, lastMessageAt: string | null, unreadCount: number, muted = false): Conversation => ({
       id, kind: 'group', title: id, characterId: null, group: null, partner: null, canSend: true, lastMessage: null,
-      lastMessageAt, unreadCount, muted, createdAt: at(1, 9),
+      lastMessageAt, unreadCount, muted, createdAt: at(1, 9), avatarShow: null,
     });
     const list = [chat('quiet', null, 0), chat('busy', at(19, 9), 3), chat('muted', at(19, 10), 5, true)];
     expect(sortConversations(list).map((item) => item.id)).toEqual(['muted', 'busy', 'quiet']);

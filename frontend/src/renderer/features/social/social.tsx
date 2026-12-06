@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { applyCompanion, isCompanionChange } from '../../../shared/avatarStage';
 import { isPresenceStatus, PRESENCE_HEARTBEAT_MS } from '../../../shared/social';
 import type { FriendGroup, FriendProfile, Friendship, GroupInvitation, PresenceStatus } from '../../../shared/types';
 import {
@@ -130,6 +131,9 @@ export function SocialProvider({ children }: { children: ReactNode }) {
       if (name === 'presence' && isPresenceChange(data)) {
         setFriendships((current) => current.map((item) => ({ ...item, friend: patchPresence(item.friend, data) })));
         setGroups((current) => current.map((group) => ({ ...group, members: group.members.map((member) => patchPresence(member, data)) })));
+      } else if (name === 'companion' && isCompanionChange(data)) {
+        setFriendships((current) => current.map((item) => ({ ...item, friend: applyCompanion(item.friend, data) })));
+        setGroups((current) => current.map((group) => ({ ...group, members: group.members.map((member) => applyCompanion(member, data)) })));
       } else if (name === 'friends' || name === 'groups' || name === 'ready') {
         // "ready" starts every (re)connection: catch up on anything missed while disconnected.
         scheduleRefresh();

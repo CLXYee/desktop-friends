@@ -1,5 +1,6 @@
 package com.desktopfriends.backend.service;
 
+import com.desktopfriends.backend.dto.response.AvatarShowResponse;
 import com.desktopfriends.backend.dto.response.ConversationResponse;
 import com.desktopfriends.backend.dto.response.ConversationResponse.GroupSummary;
 import com.desktopfriends.backend.dto.response.FriendProfileResponse;
@@ -14,6 +15,7 @@ import com.desktopfriends.backend.entity.Profile;
 import com.desktopfriends.backend.event.SocialEvent;
 import com.desktopfriends.backend.exception.BadRequestException;
 import com.desktopfriends.backend.exception.NotFoundException;
+import com.desktopfriends.backend.mapper.AvatarShowMapper;
 import com.desktopfriends.backend.mapper.MessageMapper;
 import com.desktopfriends.backend.repository.ConversationMemberRepository;
 import com.desktopfriends.backend.repository.ConversationRepository;
@@ -49,12 +51,14 @@ public class ConversationService {
     private final FriendshipRepository friendshipRepository;
     private final PresenceService presenceService;
     private final MessageMapper messageMapper;
+    private final AvatarShowMapper avatarShowMapper;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     public ConversationService(ConversationRepository conversationRepository, ConversationMemberRepository conversationMemberRepository,
             MessageRepository messageRepository, FriendGroupRepository friendGroupRepository, FriendshipRepository friendshipRepository,
-            PresenceService presenceService, MessageMapper messageMapper, ApplicationEventPublisher eventPublisher, Clock clock) {
+            PresenceService presenceService, MessageMapper messageMapper, AvatarShowMapper avatarShowMapper,
+            ApplicationEventPublisher eventPublisher, Clock clock) {
         this.conversationRepository = conversationRepository;
         this.conversationMemberRepository = conversationMemberRepository;
         this.messageRepository = messageRepository;
@@ -62,6 +66,7 @@ public class ConversationService {
         this.friendshipRepository = friendshipRepository;
         this.presenceService = presenceService;
         this.messageMapper = messageMapper;
+        this.avatarShowMapper = avatarShowMapper;
         this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
@@ -154,24 +159,26 @@ public class ConversationService {
         Map<UUID, Long> unread = messageRepository.countUnreadByConversation(userId).stream()
                 .collect(Collectors.toMap(MessageRepository.UnreadCount::getConversationId, MessageRepository.UnreadCount::getUnread));
         Set<UUID> friendIds = new HashSet<>(friendshipRepository.findFriendIds(userId));
+        Map<UUID, AvatarShowResponse> shows = avatarShowMapper.findByConversationIds(
+                conversations.stream().filter(conversation -> !conversation.isDirect()).map(Conversation::getId).toList());
 
         return conversations.stream()
                 .map(conversation -> toResponse(userId, conversation, members.getOrDefault(conversation.getId(), List.of()),
                         groups.get(conversation.getGroupId()), lastByConversation.get(conversation.getId()),
-                        unread.getOrDefault(conversation.getId(), 0L), friendIds))
+                        unread.getOrDefault(conversation.getId(), 0L), friendIds, shows.get(conversation.getId())))
                 .sorted(Comparator.comparing(ConversationService::activity).reversed())
                 .toList();
     }
 
     private ConversationResponse toResponse(UUID userId, Conversation conversation, List<ConversationMember> members,
-            FriendGroup group, MessageResponse lastMessage, long unreadCount, Set<UUID> friendIds) {
+            FriendGroup group, MessageResponse lastMessage, long unreadCount, Set<UUID> friendIds, AvatarShowResponse avatarShow) {
         boolean muted = members.stream().filter(member -> member.getUserId().equals(userId)).anyMatch(ConversationMember::isMuted);
         if (!conversation.isDirect()) {
             String title = group == null ? "Group" : group.getName();
             String characterId = group == null ? null : group.getCharacterId();
             GroupSummary summary = group == null ? null : new GroupSummary(group.getId(), group.getDescription(), members.size());
             return new ConversationResponse(conversation.getId(), conversation.getKind(), title, characterId, summary, null, true,
-                    lastMessage, conversation.getLastMessageAt(), unreadCount, muted, conversation.getCreatedAt());
+                    lastMessage, conversation.getLastMessageAt(), unreadCount, muted, conversation.getCreatedAt(), avatarShow);
         }
         UUID otherId = conversation.otherParticipant(userId);
         Profile other = members.stream().filter(member -> member.getUserId().equals(otherId)).map(ConversationMember::getProfile)
@@ -181,10 +188,10 @@ public class ConversationService {
                 : isFriend ? presenceService.toFriendProfile(other)
                 // No longer friends: name and avatar only, not their status.
                 : new FriendProfileResponse(other.getId(), other.getUsername(), other.getDisplayName(), PresenceStatus.OFFLINE, null,
-                        other.getCharacterId());
+                        other.getCharacterId(), null);
         return new ConversationResponse(conversation.getId(), conversation.getKind(),
                 other == null ? "Deleted account" : other.getDisplayName(), other == null ? null : other.getCharacterId(),
-                null, partner, isFriend, lastMessage, conversation.getLastMessageAt(), unreadCount, muted, conversation.getCreatedAt());
+                null, partner, isFriend, lastMessage, conversation.getLastMessageAt(), unreadCount, muted, conversation.getCreatedAt(), null);
     }
 
     private static Instant activity(ConversationResponse conversation) {

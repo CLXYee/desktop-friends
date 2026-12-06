@@ -266,6 +266,6 @@ public class GroupService {
         Profile profile = member.getProfile();
         return new GroupMemberResponse(profile.getId(), profile.getUsername(), profile.getDisplayName(),
                 presenceService.effectivePresence(profile), profile.getLastSeenAt(), member.getRole(), member.getJoinedAt(),
-                profile.getCharacterId());
+                profile.getCharacterId(), PresenceService.toCompanion(profile));
     }
 }

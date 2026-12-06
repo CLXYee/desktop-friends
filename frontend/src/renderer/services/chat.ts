@@ -1,4 +1,4 @@
-import type { ChatMessage, Conversation, MessagePage } from '../../shared/types';
+import type { AvatarShow, ChatMessage, CompanionState, Conversation, MessagePage } from '../../shared/types';
 import { apiRequest } from './api';
 
 // Chats through the backend's REST API: group chats (one per group) and direct chats with friends. The
@@ -52,3 +52,22 @@ export const sendTyping = (conversationId: string): Promise<void> => apiRequest(
 /** Sets the character shown as your avatar in chats (the companion you picked). */
 export const updateMyCharacter = (characterId: string): Promise<void> =>
   apiRequest<unknown>('/profiles/me', { method: 'PUT', body: { characterId } }).then(() => undefined);
+
+/**
+ * Reports your companion: its character and what it is doing (posture, and whether that is automatic). Friends
+ * and group members mirror it on their desktops while chatting with you.
+ */
+export const updateMyCompanion = (characterId: string, companion: CompanionState): Promise<void> =>
+  apiRequest<unknown>('/profiles/me', { method: 'PUT', body: { characterId, ...companion } }).then(() => undefined);
+
+/** Starts the group chat's avatar show with you in it (or joins the one already running). */
+export const startAvatarShow = (conversationId: string): Promise<AvatarShow> =>
+  apiRequest<AvatarShow>(`${chatPath(conversationId)}/avatar-show`, { method: 'POST' });
+
+/** Joins the group chat's running avatar show: your companion lines up on the left. */
+export const joinAvatarShow = (conversationId: string): Promise<AvatarShow> =>
+  apiRequest<AvatarShow>(`${chatPath(conversationId)}/avatar-show/join`, { method: 'POST' });
+
+/** Leaves the show; returns it as it is now, or null once it ended (you were the last one). */
+export const leaveAvatarShow = async (conversationId: string): Promise<AvatarShow | null> =>
+  (await apiRequest<AvatarShow | undefined>(`${chatPath(conversationId)}/avatar-show/me`, { method: 'DELETE' })) ?? null;

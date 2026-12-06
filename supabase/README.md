@@ -17,6 +17,10 @@ files to a throwaway Postgres.
   plus `groups.description` / `groups.character_id` and `profiles.character_id`. Triggers create a group's
   chat with the group and keep its members in step; existing groups were backfilled. Only the backend reads
   and writes these tables (no API grants). Details: [docs/chat.md](../docs/chat.md).
+- `20261021000000_avatar_shows.sql`: avatars together. `profiles.companion_posture` / `companion_auto` (what
+  someone's companion is doing, mirrored to friends), `avatar_shows` (one running show per group chat) and
+  `avatar_show_members` (join order = line-up; one show per person; leaving the group takes you out, the last
+  one out ends it). Backend only, like the chat tables. Details: [docs/avatars-together.md](../docs/avatars-together.md).
 
 The second migration also defines database functions (`send_friend_request`, `create_group`, `leave_group`,
 …) and Realtime publication from when the app talked to Supabase directly. The backend now implements those
